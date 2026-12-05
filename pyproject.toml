@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "osm-districts"
+version = "0.1.0"
+description = "Типы районов города (центр / спальный / промзона) по составу объектов OpenStreetMap"
+readme = "README.md"
+license = "MIT"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy>=1.24",
+    "scikit-learn>=1.3",
+    "matplotlib>=3.7",
+]
+
+[project.optional-dependencies]
+pbf = ["osmium>=3.6"]
+
+[project.scripts]
+osm-districts = "osm_districts.cli:main"
+
+[tool.setuptools]
+packages = ["osm_districts"]
+
+[tool.setuptools.package-data]
+osm_districts = ["models/*.json"]
