@@ -2,6 +2,7 @@
 
 import argparse
 import csv
+import math
 import re
 import sys
 from collections import Counter
@@ -25,13 +26,28 @@ def _bbox(s):
     return v
 
 
+MAX_SIDE_KM = 50  # больше — подложка карты не укладывается в таймаут Overpass
+
+
 def _place(args):
-    """-> (bbox, имя для файлов, подпись для карты)."""
+    """-> (bbox, имя для файлов, подпись для карты). Контур города из Nominatim (для подписей
+    районов на карте) кладётся в args.shape_; без сети при заданном --bbox работа продолжается без него."""
+    args.shape_ = None
+    try:
+        bbox, full, args.shape_ = geocode(args.place, args.cache)
+        print(f"{args.place}: {full}")
+    except Exception as exc:
+        if not args.bbox:
+            raise
+        print(f"  Nominatim недоступен ({str(exc)[:60]}): районы на карте без фильтра по границе города")
     if args.bbox:
         bbox = args.bbox
-    else:
-        bbox, full = geocode(args.place)
-        print(f"{args.place}: {full}\n  bbox {','.join(f'{x:.4f}' for x in bbox)}")
+    print(f"  bbox {','.join(f'{x:.4f}' for x in bbox)}")
+    s, w, n, e = bbox
+    h, wd = (n - s) * 111, (e - w) * 111 * math.cos(math.radians((s + n) / 2))
+    if max(h, wd) > MAX_SIDE_KM:
+        print(f"  Внимание: рамка {wd:.0f}×{h:.0f} км. Загрузка займёт долго, подложка карты может не "
+              f"загрузиться. Для города без пригородов задайте --bbox south,west,north,east")
     name = args.name or re.sub(r"[^\w]+", "-", args.place.lower()).strip("-")
     return bbox, name, args.place
 
@@ -62,7 +78,7 @@ def _write_cells(path, city, types, proba=None, classes=()):
 
 def _finish(cells, cells_csv, bbox, args, title, suffix=""):
     out = Path(args.out) / args.name_
-    n = maps.render(cells, bbox, args.cache, out / f"map{suffix}.png", title)
+    n = maps.render(cells, bbox, args.cache, out / f"map{suffix}.png", title, city_shape=args.shape_)
     print(f"Результат: {cells_csv}, {out / f'map{suffix}.png'} (районов с границами: {n})")
     for lab in args.labels or []:
         print(f"\nКонтрольные точки {lab}:")

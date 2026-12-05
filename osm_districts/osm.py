@@ -87,16 +87,26 @@ def fetch(query, cache_dir: Path, kind: str):
     raise RuntimeError("Overpass API и зеркала недоступны")
 
 
-def geocode(place):
-    """Название города -> (bbox (south, west, north, east), полное имя) по Nominatim."""
-    url = NOMINATIM + "?" + urllib.parse.urlencode({"q": place, "format": "json", "limit": 1})
-    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-    with urllib.request.urlopen(req, timeout=60) as r:
-        res = json.loads(r.read().decode("utf-8"))
+def geocode(place, cache_dir=None):
+    """Название города -> (bbox (south, west, north, east), полное имя, контур GeoJSON или None)
+    по Nominatim. Ответ кэшируется, чтобы не нагружать сервис повторными запросами."""
+    params = {"q": place, "format": "json", "limit": 1, "polygon_geojson": 1, "polygon_threshold": 0.0001}
+    url = NOMINATIM + "?" + urllib.parse.urlencode(params)
+    cache = Path(cache_dir) / f"nominatim_{hashlib.sha1(url.encode()).hexdigest()[:12]}.json" if cache_dir else None
+    if cache and cache.exists():
+        res = json.loads(cache.read_text(encoding="utf-8"))
+    else:
+        req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+        with urllib.request.urlopen(req, timeout=60) as r:
+            res = json.loads(r.read().decode("utf-8"))
+        if cache:
+            cache.parent.mkdir(parents=True, exist_ok=True)
+            cache.write_text(json.dumps(res, ensure_ascii=False), encoding="utf-8")
     if not res:
         raise ValueError(f"Nominatim не нашёл «{place}»")
     s, n, w, e = (float(x) for x in res[0]["boundingbox"])
-    return (s, w, n, e), res[0]["display_name"]
+    shape = res[0].get("geojson")
+    return (s, w, n, e), res[0]["display_name"], shape if shape and "Polygon" in shape["type"] else None
 
 
 def rings(el):

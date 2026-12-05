@@ -8,6 +8,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.collections import LineCollection, PolyCollection
 from matplotlib.patches import Rectangle
+from matplotlib.path import Path
 
 from .osm import basemap_query, fetch
 
@@ -32,11 +33,33 @@ def segments(geom):
     return out
 
 
-def district_outlines(elements, bbox):
+def _share_inside(city_shape, tol=0.001):
+    """Доля точек контура внутри границы города (GeoJSON Polygon/MultiPolygon из Nominatim).
+    Точки ближе tol градуса (~100 м) к границе города не учитываются: по общей границе соседний
+    район области иначе наполовину попадает «внутрь»."""
+    polys = [city_shape["coordinates"]] if city_shape["type"] == "Polygon" else city_shape["coordinates"]
+    paths = [Path(poly[0]) for poly in polys]
+
+    def share(pts):
+        votes = []
+        for p in pts:
+            grown = any(pa.contains_point(p, radius=tol) for pa in paths)
+            shrunk = any(pa.contains_point(p, radius=-tol) for pa in paths)
+            if grown == shrunk:  # точка не у самой границы
+                votes.append(grown)
+        return sum(votes) / len(votes) if votes else 0.0
+    return share
+
+
+def district_outlines(elements, bbox, city_shape=None):
     """Границы районов: из уровней admin_level 5/6/8/9 (у разных городов районы размечены на
     разных уровнях) берётся тот, где в bbox от 3 до 30 границ и больше всего названий «… район»:
-    так отсекаются муниципальные округа (их сотня) и сельские поселения вокруг города."""
+    так отсекаются муниципальные округа (их сотня) и сельские поселения вокруг города.
+    Если известен контур города, учитываются только районы внутри него: больше половины точек
+    контура внутри или центр внутри и хотя бы четверть точек (контур из Nominatim бывает грубее
+    границ районов). Соседние районы области касаются города лишь общей границей."""
     s, w, n, e = bbox
+    share = _share_inside(city_shape) if city_shape else (lambda pts: 1.0)
     by_level = {}
     for el in elements:
         if el["type"] != "relation":
@@ -49,16 +72,23 @@ def district_outlines(elements, bbox):
             continue
         x = (min(p[0] for p in pts) + max(p[0] for p in pts)) / 2
         y = (min(p[1] for p in pts) + max(p[1] for p in pts)) / 2
-        if s < y < n and w < x < e:  # подпись — в центре bbox контура
+        if not (s < y < n and w < x < e):  # подпись — в центре bbox контура
+            continue
+        part = share(pts)
+        if part > 0.5 or (part > 0.25 and share([(x, y)]) == 1):
             by_level.setdefault(el["tags"].get("admin_level"), []).append((el["tags"].get("name", ""), segs, (x, y)))
     fit = [v for v in by_level.values() if 3 <= len(v) <= 30]
     # городские районы чаще всего называются «… район»; иначе — уровень, где районов больше
     return max(fit, key=lambda v: (sum("район" in n for n, *_ in v), len(v))) if fit else []
 
 
-def render(cells, bbox, cache_dir, out_png, title, cell_km=1.0):
-    """cells — [(lat, lon, тип)]."""
-    els = fetch(basemap_query(bbox), cache_dir, "basemap")["elements"]
+def render(cells, bbox, cache_dir, out_png, title, cell_km=1.0, city_shape=None):
+    """cells — [(lat, lon, тип)]. Если Overpass не отдал подложку, карта рисуется без дорог и границ."""
+    try:
+        els = fetch(basemap_query(bbox), cache_dir, "basemap")["elements"]
+    except RuntimeError as exc:
+        print(f"  {exc}: карта без подложки")
+        els = []
     roads, rivers, water = [], [], []
     for el in els:
         if el["type"] != "way":
@@ -71,7 +101,7 @@ def render(cells, bbox, cache_dir, out_png, title, cell_km=1.0):
                 rivers.append(c)
             elif "highway" in t:
                 roads.append((c, t["highway"]))
-    districts = district_outlines(els, bbox)
+    districts = district_outlines(els, bbox, city_shape)
 
     s, w, n, e = bbox
     coslat = math.cos(math.radians((s + n) / 2))  # тот же масштаб, что в сетке
