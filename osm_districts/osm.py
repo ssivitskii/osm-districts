@@ -9,9 +9,7 @@ from pathlib import Path
 
 # основной сервер Overpass и публичные зеркала: при перегрузке основного пробуем следующие
 MIRRORS = ["https://overpass-api.de/api/interpreter",
-           "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
-           "https://overpass.private.coffee/api/interpreter",
-           "https://overpass.kumi.systems/api/interpreter"]
+           "https://maps.mail.ru/osm/tools/overpass/api/interpreter"]
 NOMINATIM = "https://nominatim.openstreetmap.org/search"
 USER_AGENT = "osm-districts/0.1"
 
