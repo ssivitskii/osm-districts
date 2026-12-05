@@ -17,6 +17,7 @@ dependencies = [
 
 [project.optional-dependencies]
 pbf = ["osmium>=3.6"]
+dev = ["pytest>=7"]
 
 [project.scripts]
 osm-districts = "osm_districts.cli:main"
