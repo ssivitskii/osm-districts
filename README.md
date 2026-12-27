@@ -2,6 +2,11 @@
 
 [![tests](https://github.com/ssivitskii/osm-districts/actions/workflows/tests.yml/badge.svg)](https://github.com/ssivitskii/osm-districts/actions/workflows/tests.yml)
 
+> **In English.** Give it a city name and it maps which parts are city centre, residential or industrial,
+> using only what OpenStreetMap knows about each square kilometre: cafés, schools, bus stops, factories, housing.
+> The model is trained on St Petersburg alone, yet gets 82–96% of the expert-labelled control points right in Kazan
+> and Yekaterinburg. Clustering each city from scratch gets 32–47%. The rest of this README is in Russian.
+
 Определяет тип района — **центр**, **спальный** или **промзона** — для каждой ячейки 1×1 км крупного города по составу объектов OpenStreetMap: сколько в округе кафе, школ, остановок, заводов, жилых домов. Достаточно указать название города.
 
 ```bash
