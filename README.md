@@ -3,78 +3,75 @@
   <img src="docs/img/cover.svg" width="100%" alt="osm-districts: centre, residential or industrial? Trained on St Petersburg, 82–96% right on control points in Kazan and Yekaterinburg.">
 </picture></p>
 
-[![tests](https://github.com/ssivitskii/osm-districts/actions/workflows/tests.yml/badge.svg)](https://github.com/ssivitskii/osm-districts/actions/workflows/tests.yml)
+[![tests](https://github.com/ssivitskii/osm-districts/actions/workflows/tests.yml/badge.svg)](https://github.com/ssivitskii/osm-districts/actions/workflows/tests.yml) · [Русская версия](README.ru.md)
 
-> **In English.** Give it a city name and it maps which parts are city centre, residential or industrial,
-> using only what OpenStreetMap knows about each square kilometre: cafés, schools, bus stops, factories, housing.
-> The model is trained on St Petersburg alone, yet gets 82–96% of the expert-labelled control points right in Kazan
-> and Yekaterinburg. Clustering each city from scratch gets 32–47%. The rest of this README is in Russian.
-
-Определяет тип района — **центр**, **спальный** или **промзона** — для каждой ячейки 1×1 км крупного города по составу объектов OpenStreetMap: сколько в округе кафе, школ, остановок, заводов, жилых домов. Достаточно указать название города.
+Give it a city name and it labels every 1×1 km cell of a large city as **centre**, **residential** or **industrial**, using only what OpenStreetMap knows about the area: how many cafés, schools, bus stops, factories and residential buildings there are.
 
 ```bash
-osm-districts run "Казань"
+osm-districts run "Казань"   # Kazan
 ```
 
-![Карты трёх городов](docs/img/cities.png)
+![Maps of three cities](docs/img/cities.png)
 
-**Главный результат.** Модель обучена только на Санкт-Петербурге и без дообучения переносится на другие города. На контрольных точках Казани и Екатеринбурга она верна в 82–96% случаев. Кластеризация, посчитанная по самому городу, даёт 32–47%.
+**Main result.** The model is trained on St Petersburg alone and works in other cities without retraining. On control points in Kazan and Yekaterinburg it is right 82–96% of the time. Clustering each city from scratch gets 32–47%.
 
-## Как это работает
+The command line, the output files and the map labels are in Russian: `центр` is centre, `спальный` is residential, `промзона` is industrial, `прочее` is other.
+
+## How it works
 
 ```
-Overpass API ─► объекты OSM ─► сетка 1×1 км ─► признаки по окну 3×3 ─► логистическая регрессия ─► карта
-                (9 категорий,     (счётчики,       (log LQ, плотность,     (обучена на Петербурге,
-                 полигоны          доля промзоны)    доля промзоны)          сохранена в JSON)
-                 промзон)
+Overpass API ─► OSM objects ─► 1×1 km grid ─► features over a 3×3 window ─► logistic regression ─► map
+                (9 categories,   (counts,         (log LQ, density,            (trained on St Petersburg,
+                 industrial       industrial       industrial share)            stored as JSON)
+                 polygons)        share)
 ```
 
-**Признаки ячейки.** Состав и плотность считаются по окну 3×3 ячейки, потому что район шире одного квадрата.
+**Cell features.** Mix and density are computed over a 3×3 window of cells, because a district is wider than one square.
 
-- **log LQ** по 9 категориям: во сколько раз доля категории в окне выше, чем по городу. Категории: кафе, школы, детские сады, остановки, магазины, офисы, заводы, жилые дома, парки. Доли сглажены. LQ не зависит от размера города, поэтому модель переносится.
-- **log плотности объектов.**
-- **Доля площади ячейки под `landuse=industrial|port`** — по самой ячейке, а не по окну. Иначе жилой квартал у большого завода наследует его площадь и становится «промзоной».
+- **log LQ** for 9 categories: how many times larger a category's share is in the window than in the whole city. The categories are cafés, schools, kindergartens, public transport stops, shops, offices, factories, residential buildings and parks. The shares are smoothed. LQ does not depend on city size, which is why the model transfers.
+- **log density of objects.**
+- **Share of the cell covered by `landuse=industrial|port`**, taken from the cell itself and not the window. Otherwise a residential block next to a large plant inherits the plant's area and turns "industrial".
 
-**Модель.** Логистическая регрессия с балансом классов. Если максимальная вероятность меньше 0,5, ячейка получает тип «прочее». Если объектов меньше 10, ячейка помечается «мало данных», а при доле промзоны 30% и больше — «промзона».
+**Model.** Logistic regression with balanced classes. If the highest probability is below 0.5, the cell is labelled "other". If it has fewer than 10 objects, it is marked "not enough data", or "industrial" when the industrial share is 30% or more.
 
-**Обучающая разметка (Петербург).**
-- Типы 46 муниципальных округов; смешанные округа не размечены.
-- 49 точек и 21 отложенная точка.
-- Каждая промышленная точка распространяется на связную промзону вокруг себя: соседние ячейки, где промзоны не меньше 30%, в радиусе 2 км.
+**Training labels (St Petersburg).**
+- Types of 46 municipal districts; mixed districts are left unlabelled.
+- 49 points and 21 held-out points.
+- Each industrial point spreads over the connected industrial zone around it: neighbouring cells with an industrial share of at least 30%, within 2 km.
 
-**Сравнение без учителя (`cluster`).** Стандартизация, PCA (90% дисперсии), KMeans с числом кластеров по силуэту. Тип кластеру назначается правилами с порогами, заданными заранее.
+**Unsupervised baseline (`cluster`).** Standardisation, PCA (90% of variance), then KMeans with the number of clusters chosen by silhouette. Clusters get their type from rules with thresholds set in advance.
 
-## Результаты
+## Results
 
-Все метрики получены на данных OpenStreetMap, загруженных в декабре 2026 года. OSM постоянно дополняется, поэтому на свежих данных цифры могут немного отличаться.
+All metrics were measured on OpenStreetMap data downloaded in December 2026. OSM keeps growing, so the numbers may differ slightly on fresh data.
 
-**Санкт-Петербург, обучающий город.**
+**St Petersburg, the training city.**
 
-| Проверка | Логрегрессия | Кластеры + правила |
+| Check | Logistic regression | Clusters + rules |
 |---|---|---|
-| Пространственная CV: блоки 5×5 км, буфер 2 ячейки; 223 ячейки, размеченные без расширения | 91% | 90% |
-| Отложенные точки (8) | 6/8 | 6/8 |
+| Spatial CV: 5×5 km blocks, 2-cell buffer; 223 cells labelled without the expansion | 91% | 90% |
+| Held-out points (the 8 that do not share a cell with training data) | 6/8 | 6/8 |
 
-**Перенос на другие города без дообучения.** Контрольные точки размечены экспертно. «Трудные» — жильё вплотную к заводам, окраинные новостройки, край центра.
+**Transfer to other cities without retraining.** The control points were labelled by expert judgement. "Hard" ones are housing right next to factories, new developments on the outskirts and the edge of the centre.
 
-| Город | Модель Петербурга | Кластеры + правила по самому городу |
+| City | St Petersburg model | Clusters + rules on the city itself |
 |---|---|---|
-| Казань, простые точки | 27/28 (96%) | 9/28 (32%) |
-| Казань, трудные точки | 9/11 (82%) | 5/11 (45%) |
-| Екатеринбург, простые точки | 22/23 (96%) | 8/23 (35%) |
-| Екатеринбург, трудные точки | 13/15 (87%) | 7/15 (47%) |
+| Kazan, easy points | 27/28 (96%) | 9/28 (32%) |
+| Kazan, hard points | 9/11 (82%) | 5/11 (45%) |
+| Yekaterinburg, easy points | 22/23 (96%) | 8/23 (35%) |
+| Yekaterinburg, hard points | 13/15 (87%) | 7/15 (47%) |
 
-Правила проваливаются при переносе. В меньшем городе силуэт выбирает 3 кластера, и центр сливается со спальными районами в одно «прочее». Классификатор на относительных признаках от этого не зависит.
+The rules break down on transfer. In a smaller city the silhouette picks 3 clusters, and the centre merges with residential areas into one "other". A classifier built on relative features does not have this problem.
 
-**PCA (Петербург).** PC1 объясняет 35% дисперсии: плотность и кафе против заводов, то есть ось «центр — промзона». PC2 объясняет 21%: школы и сады против площади промзон, то есть ось «спальный — промзона».
+**PCA (St Petersburg).** PC1 explains 35% of the variance: density and cafés against factories, so it runs from centre to industrial. PC2 explains 21%: schools and kindergartens against industrial area, so it runs from residential to industrial.
 
 ![PCA](docs/img/spb_pca.png)
 
-**Новый город без разметки.** Для Нижнего Новгорода достаточно команды `osm-districts run "Нижний Новгород"`: граница берётся из Nominatim. Карта выглядит правдоподобно: центр приходится на Нижегородский район, промзоны — на ГАЗ и Сормово. Контрольных точек для этого города нет, поэтому точность не измерена.
+**A new city with no labels.** For Nizhny Novgorod, `osm-districts run "Нижний Новгород"` is enough: the boundary comes from Nominatim. The map looks plausible: the centre falls on the Nizhegorodsky district, and the industrial zones on the GAZ car plant and Sormovo. There are no control points for this city, so accuracy was not measured.
 
-![Нижний Новгород](docs/img/nizhny_novgorod.png)
+![Nizhny Novgorod](docs/img/nizhny_novgorod.png)
 
-## Установка и запуск
+## Install and run
 
 ```bash
 git clone https://github.com/ssivitskii/osm-districts.git
@@ -84,24 +81,24 @@ pip install -e .
 ```
 
 ```bash
-# карта типов районов готовой моделью; граница города — из Nominatim
+# district map with the bundled model; the city boundary comes from Nominatim
 osm-districts run "Нижний Новгород"
-# свой bbox (south,west,north,east) и проверка по контрольным точкам
+# your own bbox (south,west,north,east) and a check against control points
 osm-districts run "Казань" --bbox 55.70,48.90,55.90,49.25 --labels data/labels/kazan.csv data/labels/kazan_hard.csv
-# без учителя: PCA + KMeans + правила, график PCA
+# unsupervised: PCA + KMeans + rules, with a PCA plot
 osm-districts cluster "Казань" --bbox 55.70,48.90,55.90,49.25
-# переобучить модель на разметке Петербурга и вывести все проверки
+# retrain on the St Petersburg labels and print every check
 osm-districts train
 ```
 
-Результаты появляются в `results/<город>/`:
-- `cells.csv` — признаки, вероятности классов и тип каждой ячейки;
-- `map.png` — карта;
-- `pca.png` — график PCA, для `cluster`.
+Results are written to `results/<city>/`:
+- `cells.csv`: features, class probabilities and the type of each cell;
+- `map.png`: the map;
+- `pca.png`: the PCA plot, for `cluster`.
 
-Ответы OSM и Nominatim кэшируются в `cache/`. На карте подписываются районы, лежащие внутри границы города из Nominatim. Первый запуск по городу занимает несколько минут: публичные серверы Overpass бывают перегружены, тогда скрипт по очереди пробует зеркала.
+OSM and Nominatim responses are cached in `cache/`. The map names the districts that lie inside the city boundary from Nominatim. The first run for a city takes a few minutes: public Overpass servers are sometimes overloaded, and the script then tries the mirrors one by one.
 
-**Признаки застройки (необязательно).** Площадь и этажность зданий нужно брать из выгрузки `.osm.pbf`, например с [BBBike](https://download.bbbike.org/osm/bbbike/) или [Geofabrik](https://download.geofabrik.de/):
+**Building features (optional).** Building area and height in storeys come from an `.osm.pbf` extract, for example from [BBBike](https://download.bbbike.org/osm/bbbike/) or [Geofabrik](https://download.geofabrik.de/):
 
 ```bash
 pip install -e ".[pbf]"
@@ -109,45 +106,45 @@ osm-districts buildings "Санкт-Петербург" --bbox 59.82,30.08,60.07
 osm-districts train --buildings --model models/spb_buildings.json
 ```
 
-В Петербурге застройка не изменила метрики на размеченных ячейках, но исправила новостройки Мурино. Модель по умолчанию обучена без застройки, чтобы работать в любом городе.
+In St Petersburg the building features did not change the metrics on labelled cells, but they fixed the new developments in Murino. The default model is trained without them so that it works in any city.
 
-## Структура
+## Structure
 
 ```
 osm_districts/
-  osm.py         запросы Overpass, зеркала и кэш, геокодер Nominatim
-  features.py    сетка, счётчики, доля промзоны, признаки по окну
-  clustering.py  PCA + KMeans + правила, график PCA
-  classifier.py  разметка ячеек, кросс-валидация, сохранение модели в JSON
-  buildings.py   признаки застройки из .osm.pbf
-  maps.py        карта в стиле OSM с границами районов
-  cli.py         командная строка
-  models/spb.json  модель, обученная на Петербурге
-data/labels/     разметка: МО и точки Петербурга, контрольные точки Казани и Екатеринбурга
-tests/           тесты без сети: признаки, модель, выбор районов на карте, CLI
+  osm.py         Overpass queries, mirrors and cache, Nominatim geocoder
+  features.py    grid, counts, industrial share, window features
+  clustering.py  PCA + KMeans + rules, PCA plot
+  classifier.py  cell labelling, cross-validation, saving the model to JSON
+  buildings.py   building features from .osm.pbf
+  maps.py        OSM-style map with district boundaries
+  cli.py         command line
+  models/spb.json  model trained on St Petersburg
+data/labels/     labels: St Petersburg districts and points, control points for Kazan and Yekaterinburg
+tests/           offline tests: features, model, choice of districts on the map, CLI
 ```
 
-Тесты: `pip install -e ".[dev]" && pytest`.
+Tests: `pip install -e ".[dev]" && pytest`.
 
-## Ограничения
+## Limitations
 
-- Вся разметка экспертная, а не официальное зонирование. Трудных контрольных точек 26, поэтому одна точка меняет точность на 7–9 процентных пунктов.
-- Промышленные ячейки, добавленные расширением, размечены по той же доле промзоны, что служит признаком. Поэтому метрики в Петербурге приведены только на ячейках, размеченных без расширения.
-- Ячейка 1 км, где жильё стоит вплотную к заводу, остаётся смешанной; это основной источник ошибок. Сетка 500 м проверялась и в целом оказалась не лучше.
-- Нет класса «частный сектор».
-- Качество зависит от полноты OSM в конкретном городе.
+- All labels are expert judgement, not official zoning. There are 26 hard control points, so a single point moves accuracy by 7–9 percentage points.
+- Industrial cells added by the expansion are labelled from the same industrial share that serves as a feature. That is why the St Petersburg metrics only cover cells labelled without the expansion.
+- A 1 km cell where housing stands right next to a factory stays mixed; this is the main source of errors. A 500 m grid was tested and was no better overall.
+- There is no class for detached housing.
+- Quality depends on how complete OSM is in a given city.
 
-**Где модель применима.** Ниже проверка запуском по одному названию города. Карты оценены визуально, контрольных точек для этих городов нет.
+**Where the model applies.** Below are runs from the city name alone. The maps were judged by eye, as there are no control points for these cities.
 
-| Город | Результат |
+| City | Result |
 |---|---|
-| Москва в пределах МКАД (`--bbox 55.56,37.35,55.92,37.87`) | Правдоподобно: центр примерно в пределах ТТК, промзоны на востоке и юго-востоке, спальные районы по окраинам. |
-| Москва по названию | Nominatim даёт рамку 73×98 км вместе с Новой Москвой, и CLI предупреждает об этом. Типы ячеек посчитаны, 46% из них — «мало данных». Если Overpass не отдаёт подложку, карта рисуется без дорог. Для таких городов рамку лучше задавать через `--bbox`. |
-| Выборг, ~75 тыс. жителей | Не работает: 78 из 102 ячеек — «мало данных», исторический центр получил тип «прочее». Для малых городов сетка 1 км слишком крупная. |
-| Берлин | Частично: промзоны (Сименсштадт, Шёневайде, Адлерсхоф) и панельный Марцан найдены. Вся старая застройка внутри кольца S-Bahn помечена как «центр», коттеджные пригороды — как «спальный». Модель выучила устройство российского города. |
+| Moscow inside the MKAD ring road (`--bbox 55.56,37.35,55.92,37.87`) | Plausible: the centre roughly fills the Third Ring Road, industry is in the east and south-east, residential areas are on the outskirts. |
+| Moscow by name | Nominatim returns a 73×98 km box that includes New Moscow, and the CLI warns about it. Cell types are computed, 46% of them are "not enough data". If Overpass does not return the base layer, the map is drawn without roads. For cities like this it is better to set the box with `--bbox`. |
+| Vyborg, about 75,000 people | Does not work: 78 of 102 cells are "not enough data", and the historic centre came out as "other". A 1 km grid is too coarse for small towns. |
+| Berlin | Partly: the industrial zones (Siemensstadt, Schöneweide, Adlershof) and the prefab estates of Marzahn are found. All the old housing inside the S-Bahn ring is labelled "centre", and the suburbs of detached houses "residential". The model has learned how a Russian city is laid out. |
 
-Признаки считаются относительно всей рамки, поэтому результат немного зависит от неё. Метрики Екатеринбурга получены с `--bbox 56.74,60.45,56.95,60.78`; с рамкой 56.70,60.45,56.95,60.80 на трудных точках выходит 14/15 вместо 13/15.
+Features are computed relative to the whole box, so the result depends on it slightly. The Yekaterinburg metrics use `--bbox 56.74,60.45,56.95,60.78`; with the box 56.70,60.45,56.95,60.80 the hard points give 14/15 instead of 13/15.
 
-## Данные
+## Data
 
-Данные © [участники OpenStreetMap](https://www.openstreetmap.org/copyright), лицензия ODbL. Код распространяется под лицензией MIT.
+Data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), ODbL licence. The code is released under the MIT licence.
