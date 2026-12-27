@@ -1,4 +1,7 @@
-# osm-districts
+<p><picture>
+  <source media="(max-width: 600px)" srcset="docs/img/cover-mobile.svg">
+  <img src="docs/img/cover.svg" width="100%" alt="osm-districts: centre, residential or industrial? Trained on St Petersburg, 82–96% right on control points in Kazan and Yekaterinburg.">
+</picture></p>
 
 [![tests](https://github.com/ssivitskii/osm-districts/actions/workflows/tests.yml/badge.svg)](https://github.com/ssivitskii/osm-districts/actions/workflows/tests.yml)
 
